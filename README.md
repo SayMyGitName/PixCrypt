@@ -296,6 +296,18 @@ PIXCRYPT uses standard browser APIs with broad support:
 
 Tested and working in Chrome 120+, Firefox 121+, Safari 17+, and Edge 120+.
 
+## 👨‍💻 Author
+
+**Satvik Mishra**
+
+- GitHub: https://github.com/SayMyGitName
+
+---
+
+## ⭐ Support
+
+If you like this project, give it a ⭐ on GitHub!
+
 ---
 
 ## License
