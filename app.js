@@ -7,7 +7,12 @@ let encryptionKeys = [];
 let scrambleSeed = null;
 let isScrambled = false;
 
+let aesKey = null;
+let aesIV = null;
+let isAES = false;
+
 // DOM Elements
+const aesBtn = document.getElementById('aesBtn');
 const fileInput = document.getElementById('fileInput');
 const xorBtn = document.getElementById('xorBtn');
 const scrambleBtn = document.getElementById('scrambleBtn');
@@ -25,7 +30,7 @@ fileInput.addEventListener('change', handleFileUpload);
 xorBtn.addEventListener('click', handleXorEncryption);
 scrambleBtn.addEventListener('click', handleScrambleEncryption);
 decryptBtn.addEventListener('click', handleDecryption);
-
+aesBtn.addEventListener('click', handleAESEncryption);
 /**
  * Handle image file upload
  */
@@ -147,6 +152,52 @@ function applyXOR(imageData, keys) {
 }
 
 /**
+ * AES Encryption
+ */
+async function applyAES(imageData) {
+    const buffer = imageData.data.buffer;
+
+    // Generate key
+    aesKey = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        true,
+        ["encrypt", "decrypt"]
+    );
+
+    // Generate IV
+    aesIV = crypto.getRandomValues(new Uint8Array(12));
+
+    const encryptedBuffer = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: aesIV },
+        aesKey,
+        buffer
+    );
+
+    return new Uint8ClampedArray(encryptedBuffer);
+}
+
+/**
+ * AES Decryption
+ */
+async function decryptAES(encryptedData, keyData) {
+    const key = await crypto.subtle.importKey(
+        "raw",
+        new Uint8Array(keyData.aesKey),
+        { name: "AES-GCM" },
+        true,
+        ["decrypt"]
+    );
+
+    const decryptedBuffer = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: new Uint8Array(keyData.iv) },
+        key,
+        encryptedData.buffer
+    );
+
+    return new Uint8ClampedArray(decryptedBuffer);
+}
+
+/**
  * Scramble pixels using permutation
  */
 function scramblePixels(imageData, permutation) {
@@ -204,8 +255,34 @@ function saveKeysToFile(keys, seed, scrambled) {
         xorKeys: keys,
         scrambleSeed: seed,
         isScrambled: scrambled,
+        isAES: isAES,
         timestamp: new Date().toISOString()
     };
+
+    // Save AES key if used
+    if (isAES && aesKey) {
+        crypto.subtle.exportKey("raw", aesKey).then(exportedKey => {
+            keyData.aesKey = Array.from(new Uint8Array(exportedKey));
+            keyData.iv = Array.from(aesIV);
+
+            downloadKeyFile(keyData);
+        });
+    } else {
+        downloadKeyFile(keyData);
+    }
+}
+
+function downloadKeyFile(keyData) {
+    const blob = new Blob([JSON.stringify(keyData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'encryption_keys.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
     
     const blob = new Blob([JSON.stringify(keyData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -296,6 +373,35 @@ async function handleXorEncryption() {
     } finally {
         xorBtn.disabled = false;
         xorBtn.textContent = 'Encrypt using XOR';
+    }
+}
+
+async function handleAESEncryption() {
+    if (!originalImageData) {
+        alert('Please upload an image first');
+        return;
+    }
+
+    try {
+        isAES = true;
+        isScrambled = false;
+
+        const encryptedData = await applyAES(originalImageData);
+
+        encryptedImageData = new ImageData(
+            encryptedData,
+            originalImageData.width,
+            originalImageData.height
+        );
+
+        encryptedCtx.putImageData(encryptedImageData, 0, 0);
+
+        saveKeysToFile(null, null, false);
+
+        alert('Image encrypted using AES!');
+    } catch (error) {
+        console.error(error);
+        alert('AES encryption failed');
     }
 }
 
@@ -406,7 +512,9 @@ async function handleDecryption() {
             encryptedImageData.height
         );
         
-        decryptedData = applyXOR(tempImageData, keyData.xorKeys);
+        if (!keyData.isAES) {
+    decryptedData = applyXOR(tempImageData, keyData.xorKeys);
+}
 
         // Create decrypted image data
         const decryptedImageData = new ImageData(
